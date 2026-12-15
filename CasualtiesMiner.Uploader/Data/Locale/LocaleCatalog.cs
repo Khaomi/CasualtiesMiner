@@ -5,7 +5,7 @@ namespace CasualtiesMiner.Uploader.Data.Locale;
 internal sealed class LocaleCatalog
 {
     public const string DefaultLanguageCode = "EN";
-    public const string DefaultRemoteTag = "v1.0.2";
+    public const string DefaultRemoteTag = "v1.1.0";
 
     private const string RemoteRepo = "orsoniks/scavgame-locale";
     private static readonly string[] RemoteFolders = ["release/", ""];

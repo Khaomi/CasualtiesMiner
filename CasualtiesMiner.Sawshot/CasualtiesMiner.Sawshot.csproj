@@ -11,5 +11,10 @@
     <ItemGroup>
         <Reference Include="../libs/Assembly-CSharp.dll" Publicize="true" Private="False" />
         <Reference Include="../libs/Unity.RenderPipelines.Universal.Runtime.dll" Publicize="true" Private="False" />
+        <Reference Include="../libs/Unity.RenderPipelines.Core.Runtime.dll" Publicize="true" Private="False" />
+        <Reference Include="../libs/UnityEngine.CoreModule.dll" Publicize="true" Private="False" />
+        <Reference Include="../libs/UnityEngine.UI.dll" Publicize="true" Private="False" />
+
+        <EmbeddedResource Include="Assets/sawshot-cursor.png" LogicalName="sawshot-cursor" />
     </ItemGroup>
 </Project>

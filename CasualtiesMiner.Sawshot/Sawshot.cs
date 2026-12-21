@@ -1,162 +1,14 @@
 using System.Collections;
 using BepInEx.Configuration;
+using CasualtiesMiner.Sawshot.Patches;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering.Universal;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
 using UnityEngine.Tilemaps;
 
 namespace CasualtiesMiner.Sawshot;
-
-[HarmonyPatch]
-internal static class ConsoleScriptPatches
-{
-    [HarmonyPatch(typeof(ConsoleScript), nameof(ConsoleScript.RegisterAllCommands))]
-    [HarmonyWrapSafe]
-    internal static class RegisterAllCommands
-    {
-        public static void Postfix()
-        {
-            ConsoleScript.Commands.Add(new Command(
-                "sawshot-clearworld",
-                "Regenerate a blank world",
-                (_) =>
-                {
-                    Sawshot.Instance.StartCoroutine("ClearWorld");
-                }, new Dictionary<int, List<string>>())
-            );
-            ConsoleScript.Commands.Add(new Command(
-                "sawshot-spawnbuilding",
-                "Spawn with extra logic for handling worldgen",
-                (args) =>
-                {
-                    var pos = Camera.main!.ScreenToWorldPoint(Input.mousePosition);
-                    var block = WorldGeneration.world.WorldToBlockPos(pos);
-
-                    var entity = Resources.Load<GameObject>(args[1]);
-
-                    if (entity.GetComponentInChildren<Tilemap>() != null)
-                    {
-                        // GenMode to false so it updates
-                        WorldGeneration.world.GenerateObjectAtPos(block, entity.transform.GetComponentInChildren<Tilemap>(), 1f, genMode: false);
-                    }
-                    
-                    WorldGeneration.world.GenerateEntityAtPos(WorldGeneration.world.BlockToWorldPos(block), entity);
-                }, new Dictionary<int, List<string>>())
-            );
-            ConsoleScript.Commands.Add(new Command(
-                "sawshot-area-start",
-                "Set the start position for a screenshot",
-                (_) =>
-                {
-                    Sawshot.Instance.SetAresShotCursorStart();
-                }, new Dictionary<int, List<string>>())
-            );
-            ConsoleScript.Commands.Add(new Command(
-                "sawshot-area-end",
-                "Set the start position for a screenshot",
-                (_) =>
-                {
-                }, new Dictionary<int, List<string>>())
-            );
-            ConsoleScript.Commands.Add(new Command(
-                "sawshot-light",
-                "Overrides the light level to use (between 0-1; 0 is pitch black, 0.12 is enough to see, 0.4 is bright, 0.7 is fullbright)",
-                (args) =>
-                {
-                    if (args.Length != 2 || !float.TryParse(args[1], out var light) || light < 0 || light > 1)
-                    {
-                        ConsoleScript.instance.LogToConsole($"One argument needed (light level override).");
-                        return;
-                    }
-
-                    Sawshot.Instance.LightLevel = light;
-                    ConsoleScript.instance.LogToConsole($"Light override set to {light}.");
-                }, new Dictionary<int, List<string>>())
-            );
-            ConsoleScript.Commands.Add(new Command(
-                "sawshot-clearmode",
-                "Removes a lot of post processing and edits image outputs, for use with building/structure screenshots.",
-                (args) =>
-                {
-                    if (args.Length != 2 || !int.TryParse(args[1], out var value) || value < 0 || value > 2)
-                    {
-                        ConsoleScript.instance.LogToConsole($"One argument needed (mode, between 0 and 2).");
-                        return;
-                    }
-                    
-                    Sawshot.Instance.ClearMode = value;
-                    ConsoleScript.instance.LogToConsole($"Clear mode set to {Sawshot.Instance.ClearMode}.");
-                }, new Dictionary<int, List<string>>())
-            );
-            ConsoleScript.Commands.Add(new Command(
-                "sawshot-layer",
-                "Toggles screenshot rendering for a specific layer",
-                (args) =>
-                {
-                    if (args.Length != 2)
-                    {
-                        ConsoleScript.instance.LogToConsole($"One argument needed (layer to toggle).");
-                    }
-                    else if (args[2] == "clear")
-                    {
-                        Sawshot.Instance.UsedLayers.Clear();
-                        ConsoleScript.instance.LogToConsole($"All layers removed.");
-                    }
-                    else if (args[2] == "reset")
-                    {
-                        Sawshot.Instance.UsedLayers.Clear();
-                        foreach (var layer in Sawshot.Instance.AllLayers)
-                            Sawshot.Instance.UsedLayers.Add(layer);
-                        ConsoleScript.instance.LogToConsole($"Layers reset to initial state.");
-                    }
-                    else if (Sawshot.Instance.UsedLayers.Remove(args[1]))
-                    {
-                        ConsoleScript.instance.LogToConsole($"Layer {args[1]} removed.");
-                    }
-                    else if (Sawshot.Instance.AllLayers.Contains(args[1]))
-                    {
-                        Sawshot.Instance.UsedLayers.Add(args[1]);
-                        ConsoleScript.instance.LogToConsole($"Layer {args[1]} added.");
-                    }
-                    else
-                    {
-                        ConsoleScript.instance.LogToConsole($"Layer {args[1]} does not exist.");
-                    }
-                    
-                    ConsoleScript.instance.LogToConsole($"Current layers: {string.Join(',', Sawshot.Instance.UsedLayers)}.");
-                }, new Dictionary<int, List<string>>())
-            );
-            ConsoleScript.Commands.Add(new Command(
-                "sawshot-world", 
-                "Screenshot the entire map",
-                (_) =>
-                {
-                    Sawshot.Instance.TakeShotOfTileRange(0, 0, (int)WorldGeneration.world.halfWidth * 2 - 1, (int)WorldGeneration.world.halfHeight * 2 - 1);
-                }, new Dictionary<int, List<string>>())
-            );
-            ConsoleScript.Commands.Add(new Command(
-                "sawshot-world-area",
-                "Screenshot an area based on specific tile coordinates",
-                (args) =>
-                {
-                    if (args.Length != 5)
-                    {
-                        ConsoleScript.instance.LogToConsole("4 args required (x1, y1, x2, y2)");
-                        return;
-                    }
-
-                    var x1 = int.Parse(args[1]);
-                    var y1 = int.Parse(args[2]);
-                    var x2 = int.Parse(args[3]);
-                    var y2 = int.Parse(args[4]);
-                    
-                    Sawshot.Instance.TakeShotOfTileRange(x1, y1, x2, y2);
-                }, new Dictionary<int, List<string>>())
-            );
-        }
-    }
-}
 
 public class Sawshot : MonoBehaviour
 {
@@ -165,6 +17,7 @@ public class Sawshot : MonoBehaviour
     public float LightLevel { get; set; } = 0.12f;
     public Vector2Int? PendingAreaShot { get; set; }
     public int ClearMode { get; set; } = 1;
+    public bool NoPlayer { get; set; } = false;
 
     public Camera ExtraCamera { get; private set; } = null!;
     
@@ -288,7 +141,7 @@ public class Sawshot : MonoBehaviour
         PendingAreaShot = null;
     }
 
-    public void TakeShotOfTileRange(int x1, int y1, int x2, int y2)
+    public void TakeShotOfTileRange(int x1, int y1, int x2, int y2, string prefix = "")
     {
         var xmin = Math.Min(x1, x2);
         var xmax = Math.Max(x1, x2);
@@ -321,11 +174,13 @@ public class Sawshot : MonoBehaviour
         var previousCullMask = cameraToUse.cullingMask;
         
         Texture2D? tex = null;
+        Texture2D? croppedTex = null;
         RenderTexture? rTex = null;
 
         var lastSightActive = sightLimiter && sightLimiter.activeSelf;
         var lastArrowGuideActive = arrowGuide && arrowGuide.activeSelf;
         var lastRockbgActive = rockBackground && rockBackground.activeSelf;
+        var lastPlayerActive = PlayerCamera.main.body.gameObject.activeSelf;
         var last = RenderTexture.active;
         var lastRefSizeX = ppCamera ? ppCamera.refResolutionX : 0;
         var lastRefSizeY = ppCamera ? ppCamera.refResolutionY : 0;
@@ -344,11 +199,16 @@ public class Sawshot : MonoBehaviour
             cameraToUse.orthographicSize = height / 2f;
             cameraToUse.aspect = width / (float)height;
 
+            if (NoPlayer || ClearMode >= 2)
+            {
+                PlayerCamera.main.body.gameObject.SetActive(false); // I'd use layer masks, but the tail isn't a "Limb"...?
+            }
+
             // Basic effect removal for cleaner visuals
             if (ClearMode >= 1)
             {
                 if (BlueHeart.main)
-                    BlueHeart.main.mat.SetColor("_Color", Color.cyan.WithAlpha(0)); // Shut up
+                    BlueHeart.main.mat.SetColor("_Color", Color.cyan.WithAlpha(0));
 
                 WorldGeneration.world.fogSprite.color = new Color(0.8f, 0.8f, 0.8f, 0);
 
@@ -382,7 +242,7 @@ public class Sawshot : MonoBehaviour
                 
                 if (rockBackground)
                     rockBackground.SetActive(false);
-
+                
                 foreach (var light2D in FindObjectsByType<Light2D>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
                 {
                     if (light2D.isActiveAndEnabled)
@@ -405,6 +265,11 @@ public class Sawshot : MonoBehaviour
             
             if (arrowGuide)
                 arrowGuide.SetActive(false);
+
+            if (WorldGeneration.unchipped)
+            {
+                PlayerCamera.main.LOSHole.SetActive(false);
+            }
 
             WorldGeneration.world.ambientLight.intensity = LightLevel;
             
@@ -434,6 +299,7 @@ public class Sawshot : MonoBehaviour
             tex.Apply();
 
             // Crappy transparency + edge removal
+            // TODO: This sucks
             if (ClearMode >= 2)
             {
                 int minX = rTex.width - 1;
@@ -441,7 +307,6 @@ public class Sawshot : MonoBehaviour
                 int minY = rTex.height - 1;
                 int maxY = 0;
                 
-                // This SUCKS
                 for (int x = 0; x < tex.width; x++)
                 {
                     for (int y = 0; y < tex.height; y++)
@@ -461,20 +326,18 @@ public class Sawshot : MonoBehaviour
                     }
                 }
 
-                var cropWidth = Math.Max(0, maxX - minX + 1);
-                var cropHeight = Math.Max(0, maxY - minY + 1);
+                var cropWidth = Math.Max(1, maxX - minX + 1);
+                var cropHeight = Math.Max(1, maxY - minY + 1);
                 
-                var croppedTex = new Texture2D(cropWidth, cropHeight, TextureFormat.ARGB32, false);
+                croppedTex = new Texture2D(cropWidth, cropHeight, TextureFormat.ARGB32, false);
+                Plugin.Logger.LogInfo($"Cropping image to {cropWidth} {cropHeight}");
                 Graphics.CopyTexture_Region(tex, 0, 0, minX, minY, cropWidth, cropHeight, croppedTex, 0, 0, 0, 0);
-                
-                Destroy(tex);
-                tex = croppedTex;
             }
 
-            var bytes = tex.EncodeToPNG();
+            var bytes = (croppedTex ?? tex).EncodeToPNG();
 
             Directory.CreateDirectory("Sawshot");
-            var path = Path.Combine("Sawshot", DateTime.UtcNow.ToString("s").Replace(":", "-") + ".png");
+            var path = Path.Combine("Sawshot", (prefix + DateTime.UtcNow.ToString("s")).Replace(":", "-").Replace("/", "-") + ".png");
             File.WriteAllBytes(path, bytes);
 
             var alert = $"Saved ({xmin}, {ymin}) ({xmax}, {ymax}) to {path}!";
@@ -496,6 +359,11 @@ public class Sawshot : MonoBehaviour
             cameraToUse.clearFlags = lastClearFlags;
 
             PlayerCamera.main.volume.enabled = lastVolumeEnabled;
+            
+            if (WorldGeneration.unchipped)
+            {
+                PlayerCamera.main.LOSHole.SetActive(true);
+            }
 
             if (ppCamera)
             {
@@ -506,6 +374,7 @@ public class Sawshot : MonoBehaviour
             cameraToUse.ResetWorldToCameraMatrix(); // Just in case
             Destroy(rTex);
             Destroy(tex);
+            Destroy(croppedTex);
             
             if (sightLimiter)
                 sightLimiter.SetActive(lastSightActive);
@@ -518,6 +387,8 @@ public class Sawshot : MonoBehaviour
             
             if (rockBackground)
                 rockBackground.SetActive(lastRockbgActive);
+            
+            PlayerCamera.main.body.gameObject.SetActive(lastPlayerActive);
             
             // I assume these are supposed to be always active otherwise
             foreach (var feature in universalRolePlay.scriptableRenderer.rendererFeatures)
@@ -559,5 +430,124 @@ public class Sawshot : MonoBehaviour
         }
 
         return true;
+    }
+
+    public void SpawnBuildingAtPos(string build, Vector2 pos, out int maxSize)
+    {
+        maxSize = 0;
+        var block = WorldGeneration.world.WorldToBlockPos(pos);
+
+        var entity = Resources.Load<GameObject>(build);
+
+        var tilemap = entity.GetComponentInChildren<Tilemap>();
+
+        if (tilemap != null)
+        {
+            // GenMode to false so it updates
+            maxSize = Math.Max(tilemap.cellBounds.size.x, tilemap.cellBounds.size.y);
+            WorldGeneration.world.GenerateObjectAtPos(block, tilemap, 1f, genMode: false);
+        }
+
+        WorldGeneration.world.GenerateEntityAtPos(WorldGeneration.world.BlockToWorldPos(block), entity);
+    }
+
+    public IEnumerator ScreenshotCarousel()
+    {
+        int previousMode = ClearMode;
+        bool previousNoPlayer = NoPlayer;
+        
+        try
+        {
+            TalkerPatches.AllowTalking = false;
+            NoPlayer = true;
+            ClearMode = 2;
+
+            var list = new List<string>()
+            {
+                "BioContainer",
+                "Lifepod",
+                "LifepodCollapsed",
+                "Structures/BrickLoot",
+                "Structures/ChipSite",
+                "Structures/CratePod",
+                "Structures/CrystalSpawnPlatform",
+                "Structures/LongCorridor",
+                "Structures/MedicalBuilding",
+                "Structures/MiniPod",
+                "Structures/RestSpot",
+                "Structures/SteelBridge",
+                "Structures/SteelThing",
+                "Structures/WoodCross",
+                "Structures/WoodHorizontal",
+                "Structures/BlueHeartCont",
+                //"Special/EndLab", // This is layer 11
+                "Special/MovementCourseSpawn",
+                "Special/TutorialStructure",
+            };
+
+            foreach (var structure in list)
+            {
+                if (PlayerCamera.main)
+                    PlayerCamera.main.ToMainMenu();
+
+                yield return new WaitUntil(() => SceneManager.GetActiveScene().name == "PreGen");
+                PreRunScript.instance.StartTutorial();
+                yield return new WaitUntil(() => SceneManager.GetActiveScene().name == "SampleScene");
+                yield return new WaitForSeconds(0.5f);
+                TutorialHandler.main.selectedCourse = TutorialHandler.availableCourses.Count - 1;
+                TutorialHandler.main.StartSelectedCourse();
+                
+                ConsoleScript.instance.noClip = true;
+                ConsoleScript.instance.noClipPos = PlayerCamera.main.body.transform.position;
+                PlayerCamera.main.body.rb.simulated = false;
+                
+                yield return StartCoroutine("ClearWorld");
+                yield return new WaitUntil(() => !WorldGeneration.world.generatingWorld);
+                yield return new WaitForSeconds(0.2f);
+                SpawnBuildingAtPos(structure, new Vector2(0, 0), out var maxSize);
+                yield return new WaitForSeconds(0.2f);
+                
+                var halfWidth = (int)WorldGeneration.world.halfWidth;
+                var halfHeight = (int)WorldGeneration.world.halfHeight;
+                TakeShotOfTileRange(halfWidth - maxSize, halfHeight - maxSize, halfWidth + maxSize, halfHeight + maxSize, structure + "-");
+            }
+            
+            ClearMode = 1;
+
+            for (int i = 0; i <= 11; i++)
+            {
+                if (PlayerCamera.main)
+                    PlayerCamera.main.ToMainMenu();
+
+                WorldGenerationPatches.DebugLayer = i;
+
+                yield return new WaitUntil(() => SceneManager.GetActiveScene().name == "PreGen");
+                PreRunScript.instance.StartRun();
+                yield return new WaitUntil(() => SceneManager.GetActiveScene().name == "SampleScene");
+                yield return new WaitForSeconds(0.5f);
+                yield return new WaitUntil(() => !WorldGeneration.world.generatingWorld);
+                GlobalDark.main.SetSpeedMultiplier(20f);
+                yield return new WaitForSecondsRealtime(3f);
+                
+                ConsoleScript.instance.noClip = true;
+                ConsoleScript.instance.noClipPos = PlayerCamera.main.body.transform.position;
+                PlayerCamera.main.body.rb.simulated = false;
+                
+                GlobalDark.main.SetSpeedMultiplier(1f);
+                yield return new WaitForSeconds(1f);
+                
+                TakeShotOfTileRange(0, 0, (int)WorldGeneration.world.halfWidth * 2, (int)WorldGeneration.world.halfHeight * 2, $"Layer-{i}-");
+            }
+        }
+        finally
+        {
+            TalkerPatches.AllowTalking = true;
+            WorldGenerationPatches.DebugLayer = null;
+            ClearMode = previousMode;
+            NoPlayer = previousNoPlayer;
+        
+            if (PlayerCamera.main)
+                PlayerCamera.main.ToMainMenu();
+        }
     }
 }

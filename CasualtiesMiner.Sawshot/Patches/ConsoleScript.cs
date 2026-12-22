@@ -1,6 +1,5 @@
 using HarmonyLib;
 using UnityEngine;
-using UnityEngine.Tilemaps;
 
 namespace CasualtiesMiner.Sawshot.Patches;
 
@@ -74,27 +73,38 @@ internal static class ConsoleScriptPatches
                 }, new Dictionary<int, List<string>>())
             );
             ConsoleScript.Commands.Add(new Command(
-                "sawshot-clearmode",
-                "Removes a lot of post processing and edits image outputs, for use with building/structure screenshots.",
+                "sawshot-rendermode",
+                "Sets the rendering mode to use (between 0 and 2, default is 1).",
                 (args) =>
                 {
                     ConsoleScript.instance.CheckArgumentCount(args, 1);
                     var mode = ConsoleScript.instance.ParseInt(args[1]);
                     mode = Math.Clamp(mode, 0, 2);
-                    
-                    Sawshot.Instance.ClearMode = mode;
-                    ConsoleScript.instance.LogToConsole($"Clear mode set to {mode}.");
+
+                    switch (mode)
+                    {
+                        case 0:
+                            ConsoleScript.instance.LogToConsole($"ode set to Vanilla (only removes tiny elements).");
+                            Sawshot.Instance.Settings.SetVanillaMode();
+                            break;
+                        case 1:
+                            ConsoleScript.instance.LogToConsole($"Clear mode set to Default (lowers post processing, removes stuff like the Observer).");
+                            Sawshot.Instance.Settings.SetDefaultRenderMode();
+                            break;
+                        case 2:
+                            ConsoleScript.instance.LogToConsole($"Clear mode set to Structure (removes all post processing and backgrounds, crops resulting image).");
+                            Sawshot.Instance.Settings.SetStructureRenderMode();
+                            break;
+                    }
                 }, new Dictionary<int, List<string>>())
             );
             ConsoleScript.Commands.Add(new Command(
                 "sawshot-noplayer",
                 "Always hides the player during screenshots.",
-                (args) =>
+                (_) =>
                 {
-                    ConsoleScript.instance.CheckArgumentCount(args, 1);
-                    var mode = ConsoleScript.instance.ParseBool(args[1]);
-                    Sawshot.Instance.NoPlayer = mode;
-                    ConsoleScript.instance.LogToConsole($"NoPlayer mode set to {mode}.");
+                    Sawshot.Instance.Settings.NoPlayer = !Sawshot.Instance.Settings.NoPlayer;
+                    ConsoleScript.instance.LogToConsole($"NoPlayer mode set to {Sawshot.Instance.Settings.NoPlayer}.");
                 }, new Dictionary<int, List<string>>())
             );
             ConsoleScript.Commands.Add(new Command(

@@ -16,8 +16,65 @@ public class Sawshot : MonoBehaviour
 
     public float LightLevel { get; set; } = 0.12f;
     public Vector2Int? PendingAreaShot { get; set; }
-    public int ClearMode { get; set; } = 1;
-    public bool NoPlayer { get; set; } = false;
+
+    public class RenderSettings
+    {
+        public bool NoCargoPulse { get; set; } = true;
+        public bool NoObserver { get; set; } = true;
+        public bool LowerPostProcessing { get; set; } = true;
+        public bool NoFog { get; set; } = true;
+        
+        public bool NoCrystalEffects { get; set; } = false;
+        public bool NoWorldBackground { get; set; } = false;
+        public bool CropTransparentEdges { get; set; } = false;
+        public bool NoLights { get; set; } = false;
+        public bool NoPlayer { get; set; } = false;
+        public bool NoPostProcessing { get; set; } = false; // Covers LowerPostProcessing too
+
+        public void SetVanillaMode() // Almost
+        {
+            NoCargoPulse = false;
+            NoObserver = false;
+            LowerPostProcessing = false;
+            NoFog = false;
+            NoCrystalEffects = false;
+            NoWorldBackground = false;
+            CropTransparentEdges = false;
+            NoLights = false;
+            NoPlayer = false;
+            NoPostProcessing = false;
+        }
+        
+        public void SetDefaultRenderMode()
+        {
+            NoCargoPulse = true;
+            NoObserver = true;
+            LowerPostProcessing = true;
+            NoFog = true;
+            NoCrystalEffects = false;
+            NoWorldBackground = false;
+            CropTransparentEdges = false;
+            NoLights = false;
+            NoPlayer = false;
+            NoPostProcessing = false;
+        }
+
+        public void SetStructureRenderMode()
+        {
+            NoCargoPulse = true;
+            NoObserver = true;
+            LowerPostProcessing = true;
+            NoFog = true;
+            NoCrystalEffects = true;
+            NoWorldBackground = true;
+            CropTransparentEdges = true;
+            NoLights = true;
+            NoPlayer = true;
+            NoPostProcessing = true;
+        }
+    }
+
+    public RenderSettings Settings { get; private set; } = new();
 
     public Camera ExtraCamera { get; private set; } = null!;
     
@@ -167,6 +224,7 @@ public class Sawshot : MonoBehaviour
         GameObject? rockBackground = GameObject.Find("World/rockBackground");
 
         List<Light2D> lightsToRestore = [];
+        List<GameObject> crystalEffectsToRestore = [];
 
         var previousPos = cameraToUse.transform.position;
         var previousOrthoSize = cameraToUse.orthographicSize;
@@ -216,18 +274,26 @@ public class Sawshot : MonoBehaviour
             {
                 PlayerCamera.main.LOSHole.SetActive(false);
             }
-
-            // Basic effect removal for cleaner visuals
-            if (ClearMode >= 1)
+            
+            if (Settings.NoCargoPulse)
             {
                 if (BlueHeart.main)
                     BlueHeart.main.mat.SetColor("_Color", Color.cyan.WithAlpha(0));
+            }
 
-                WorldGeneration.world.fogSprite.color = new Color(0.8f, 0.8f, 0.8f, 0);
-
+            if (Settings.NoObserver)
+            {
                 if (Observer.main)
                     Observer.main.gameObject.SetActive(false); // "Hey, I was watching that!"
+            }
 
+            if (Settings.NoFog)
+            {
+                WorldGeneration.world.fogSprite.color = new Color(0.8f, 0.8f, 0.8f, 0);
+            }
+
+            if (Settings.LowerPostProcessing)
+            {
                 foreach (var feature in universalRolePlay.scriptableRenderer.rendererFeatures)
                 {
                     feature.SetActive(false);
@@ -243,35 +309,56 @@ public class Sawshot : MonoBehaviour
                     bloom.active = false;
                 }
             }
-
-            // Harder effect removal + kill post processing
-            // For use with transparent structure renders
-            if (ClearMode >= 2)
+            
+            if (Settings.NoWorldBackground)
             {
                 cameraToUse.clearFlags = CameraClearFlags.Depth;
 
-                PlayerCamera.main.volume.enabled = false;
-                
                 if (rockBackground)
                     rockBackground.SetActive(false);
-                
+            }
+
+            if (Settings.NoPlayer)
+            {
+                // I'd use layer masks, but the tail isn't a "Limb"...?
+                PlayerCamera.main.body.gameObject.SetActive(false);
+            }
+
+            if (Settings.NoLights)
+            {
                 foreach (var light2D in FindObjectsByType<Light2D>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
                 {
-                    if (light2D.isActiveAndEnabled)
+                    if (light2D.isActiveAndEnabled && light2D != WorldGeneration.world.ambientLight)
                     {
                         lightsToRestore.Add(light2D);
                         light2D.enabled = false;
                     }
                 }
+            }
+            
+            if (Settings.NoCrystalEffects)
+            {
+                foreach (var crystal in FindObjectsByType<CrystalBehaviour>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                {
+                    for (int i = 0; i < crystal.transform.childCount; i++)
+                    {
+                        var effect = crystal.transform.GetChild(i).gameObject;
+
+                        if (effect.activeSelf)
+                        {
+                            effect.SetActive(false);
+                            crystalEffectsToRestore.Add(effect);
+                        }
+                    }
+                }
+            }
+
+            if (Settings.NoPostProcessing)
+            {
+                PlayerCamera.main.volume.enabled = false;
 
                 // Stop killing my fucking transparency
                 extraData.renderPostProcessing = false;
-            }
-
-            if (NoPlayer || ClearMode >= 2)
-            {
-                // I'd use layer masks, but the tail isn't a "Limb"...?
-                PlayerCamera.main.body.gameObject.SetActive(false);
             }
 
             WorldGeneration.world.ambientLight.intensity = LightLevel;
@@ -298,7 +385,7 @@ public class Sawshot : MonoBehaviour
             tex.ReadPixels(new Rect(0, 0, rTex.width, rTex.height), 0, 0);
             tex.Apply();
             
-            if (ClearMode >= 2)
+            if (Settings.CropTransparentEdges)
             {
                 int minX = rTex.width - 1;
                 int maxX = 0;
@@ -329,17 +416,16 @@ public class Sawshot : MonoBehaviour
             
             var bytes = (croppedTex ?? tex).EncodeToPNG();
 
-            // TODO: Better sanitization
             Directory.CreateDirectory("Sawshot");
             
             if (string.IsNullOrWhiteSpace(specificName))
             {
-                specificName = DateTime.UtcNow.ToString("s").Replace(":", "-");
+                specificName = SanitizeFileName(DateTime.UtcNow.ToString("s"));
             }
             else
             {
-                Directory.CreateDirectory("Sawshot/Named");
-                specificName = Path.Combine("Named", specificName.Replace("/", "-"));
+                Directory.CreateDirectory(Path.Combine("Sawshot", "Named"));
+                specificName = Path.Combine("Named", SanitizeFileName(specificName));
             }
 
             var path = Path.Combine("Sawshot", specificName + ".png");
@@ -408,8 +494,25 @@ public class Sawshot : MonoBehaviour
                 light2D.enabled = true;
             }
             
+            foreach (var effect in crystalEffectsToRestore)
+            {
+                effect.SetActive(true);
+            }
+            
             WorldGeneration.world.fogSprite.color = lastFogColor;
         }
+    }
+
+    private static string SanitizeFileName(string input)
+    {
+        var illegalChars = Path.GetInvalidFileNameChars();
+
+        foreach (var ch in illegalChars)
+            input = input.Replace(ch, '-');
+        
+        input = input.Replace('/', '-').Replace('\\', '-');
+
+        return input;
     }
 
     private static bool TryReadAsset(string manifestName, out byte[] bytes)
@@ -460,14 +563,15 @@ public class Sawshot : MonoBehaviour
 
     public IEnumerator ScreenshotCarousel()
     {
-        int previousMode = ClearMode;
-        bool previousNoPlayer = NoPlayer;
+        var previousSettings = Settings;
+        var previousLight = LightLevel;
+        Settings = new RenderSettings();
+
+        LightLevel = 0.4f;
         
         try
         {
             TalkerPatches.AllowTalking = false;
-            NoPlayer = true;
-            ClearMode = 2;
 
             var list = new List<string>()
             {
@@ -491,9 +595,12 @@ public class Sawshot : MonoBehaviour
                 "Special/MovementCourseSpawn",
                 "Special/TutorialStructure",
             };
+            
+            Settings.SetStructureRenderMode();
 
             foreach (var structure in list)
             {
+                
                 if (PlayerCamera.main)
                     PlayerCamera.main.ToMainMenu();
 
@@ -518,9 +625,9 @@ public class Sawshot : MonoBehaviour
                 var halfHeight = (int)WorldGeneration.world.halfHeight;
                 TakeShotOfTileRange(halfWidth - maxSize, halfHeight - maxSize, halfWidth + maxSize, halfHeight + maxSize, structure);
             }
-            
-            ClearMode = 1;
 
+            Settings.SetDefaultRenderMode();
+            
             for (int i = 0; i <= 11; i++)
             {
                 if (PlayerCamera.main)
@@ -533,25 +640,33 @@ public class Sawshot : MonoBehaviour
                 yield return new WaitUntil(() => SceneManager.GetActiveScene().name == "SampleScene");
                 yield return new WaitForSeconds(0.5f);
                 yield return new WaitUntil(() => !WorldGeneration.world.generatingWorld);
-                GlobalDark.main.SetSpeedMultiplier(20f);
-                yield return new WaitForSecondsRealtime(3f);
+                yield return new WaitForSeconds(0.5f);
                 
                 ConsoleScript.instance.noClip = true;
                 ConsoleScript.instance.noClipPos = PlayerCamera.main.body.transform.position;
                 PlayerCamera.main.body.rb.simulated = false;
                 
-                GlobalDark.main.SetSpeedMultiplier(1f);
-                yield return new WaitForSeconds(1f);
+                PlayerCamera.main.SetTimeScale(PlayerCamera.SpeedType.SuperFast);
+                yield return new WaitForSecondsRealtime(3f);
+                PlayerCamera.main.SetTimeScale(PlayerCamera.SpeedType.Normal);
+                
+                yield return new WaitForSeconds(0.25f);
                 
                 TakeShotOfTileRange(0, 0, (int)WorldGeneration.world.halfWidth * 2 - 1, (int)WorldGeneration.world.halfHeight * 2 - 1, $"Layer-{i}");
+                
+                yield return new WaitForSeconds(0.25f);
+                Settings.SetStructureRenderMode();
+                Settings.NoWorldBackground = false;
+                TakeShotOfTileRange(0, 0, (int)WorldGeneration.world.halfWidth * 2 - 1, (int)WorldGeneration.world.halfHeight * 2 - 1, $"Layer-{i}-noeffects");
+                Settings.SetDefaultRenderMode();
             }
         }
         finally
         {
             TalkerPatches.AllowTalking = true;
             WorldGenerationPatches.DebugLayer = null;
-            ClearMode = previousMode;
-            NoPlayer = previousNoPlayer;
+            Settings = previousSettings;
+            LightLevel = previousLight;
         
             if (PlayerCamera.main)
                 PlayerCamera.main.ToMainMenu();

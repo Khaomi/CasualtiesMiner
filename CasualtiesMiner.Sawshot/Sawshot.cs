@@ -297,7 +297,37 @@ public class Sawshot : MonoBehaviour
             tex = new Texture2D(rTex.width, rTex.height, TextureFormat.ARGB32, false);
             tex.ReadPixels(new Rect(0, 0, rTex.width, rTex.height), 0, 0);
             tex.Apply();
-            var bytes = tex.EncodeToPNG();
+            
+            if (ClearMode >= 2)
+            {
+                int minX = rTex.width - 1;
+                int maxX = 0;
+                int minY = rTex.height - 1;
+                int maxY = 0;
+                
+                for (int x = 0; x < tex.width; x++)
+                {
+                    for (int y = 0; y < tex.height; y++)
+                    {
+                        var color = tex.GetPixel(x, y);
+                        if (color != Color.clear)
+                        {
+                            minX = Math.Min(minX, x);
+                            maxX = Math.Max(maxX, x);
+                            minY = Math.Min(minY, y);
+                            maxY = Math.Max(maxY, y);
+                        }
+                    }
+                }
+
+                var cropWidth = Math.Max(1, maxX - minX + 1);
+                var cropHeight = Math.Max(1, maxY - minY + 1);
+                
+                croppedTex = new Texture2D(cropWidth, cropHeight, TextureFormat.ARGB32, false);
+                Graphics.CopyTexture_Region(tex, 0, 0, minX, minY, cropWidth, cropHeight, croppedTex, 0, 0, 0, 0);
+            }
+            
+            var bytes = (croppedTex ?? tex).EncodeToPNG();
 
             // TODO: Better sanitization
             Directory.CreateDirectory("Sawshot");

@@ -8,6 +8,6 @@ internal static class TalkerPatches
     public static bool AllowTalking { get; set; } = true;
     
     [HarmonyPatch(typeof(Talker), nameof(Talker.Talk), typeof(List<string>), typeof(Limb), typeof(bool), typeof(bool))]
-    [HarmonyPatch]
+    [HarmonyPrefix]
     private static bool NoTalking() => AllowTalking;
 }

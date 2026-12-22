@@ -52,7 +52,6 @@ public class Sawshot : MonoBehaviour
         if (Instance == null)
             Instance = this;
         
-        
         _cursor = new Texture2D(1, 1);
         if (!(TryReadAsset("sawshot-cursor", out var bytes) && _cursor.LoadImage(bytes)))
         {
@@ -141,7 +140,7 @@ public class Sawshot : MonoBehaviour
         PendingAreaShot = null;
     }
 
-    public void TakeShotOfTileRange(int x1, int y1, int x2, int y2, string prefix = "")
+    public void TakeShotOfTileRange(int x1, int y1, int x2, int y2, string specificName = "")
     {
         var xmin = Math.Min(x1, x2);
         var xmax = Math.Max(x1, x2);
@@ -159,6 +158,7 @@ public class Sawshot : MonoBehaviour
         var cameraToUse = Camera.main!;
 
         var ppCamera = cameraToUse.gameObject.GetComponent<PixelPerfectCamera>();
+        var extraData = cameraToUse.gameObject.GetComponent<UniversalAdditionalCameraData>();
 
         var universalRolePlay = Resources.FindObjectsOfTypeAll<UniversalRenderPipelineAsset>().First();
         
@@ -191,17 +191,30 @@ public class Sawshot : MonoBehaviour
         var lastObserverActive = Observer.main && Observer.main.gameObject.activeSelf;
         var lastFogColor = WorldGeneration.world.fogSprite.color;
         
-        var clearColor = new Color(0, 1, 0, 1);
-        
         try
         {
             cameraToUse.transform.position = new Vector3(topLeftCameraX + width / 2f, topLeftCameraY - height / 2f, Camera.main!.transform.position.z);
             cameraToUse.orthographicSize = height / 2f;
             cameraToUse.aspect = width / (float)height;
+            cameraToUse.cullingMask = LayerMask.GetMask(UsedLayers.ToArray());
 
-            if (NoPlayer || ClearMode >= 2)
+            // Won't render properly otherwise
+            if (ppCamera)
             {
-                PlayerCamera.main.body.gameObject.SetActive(false); // I'd use layer masks, but the tail isn't a "Limb"...?
+                ppCamera.refResolutionX = cameraWidth;
+                ppCamera.refResolutionY = cameraHeight;
+            }
+            
+            // These are annoying and useless in renders
+            if (sightLimiter)
+                sightLimiter.SetActive(false);
+            
+            if (arrowGuide)
+                arrowGuide.SetActive(false);
+
+            if (WorldGeneration.unchipped)
+            {
+                PlayerCamera.main.LOSHole.SetActive(false);
             }
 
             // Basic effect removal for cleaner visuals
@@ -231,12 +244,11 @@ public class Sawshot : MonoBehaviour
                 }
             }
 
-            // Harder effect removals + try to do transparency and cropping
+            // Harder effect removal + kill post processing
+            // For use with transparent structure renders
             if (ClearMode >= 2)
             {
-                // TODO: TRANSPARENCY????? NO WORK???? DUNE NE-ED FIX?
-                // TODO: Likely due to shaders
-                cameraToUse.backgroundColor = clearColor;
+                cameraToUse.clearFlags = CameraClearFlags.Depth;
 
                 PlayerCamera.main.volume.enabled = false;
                 
@@ -251,30 +263,18 @@ public class Sawshot : MonoBehaviour
                         light2D.enabled = false;
                     }
                 }
+
+                // Stop killing my fucking transparency
+                extraData.renderPostProcessing = false;
             }
 
-            // Won't render properly otherwise
-            if (ppCamera)
+            if (NoPlayer || ClearMode >= 2)
             {
-                ppCamera.refResolutionX = cameraWidth;
-                ppCamera.refResolutionY = cameraHeight;
-            }
-
-            if (sightLimiter)
-                sightLimiter.SetActive(false);
-            
-            if (arrowGuide)
-                arrowGuide.SetActive(false);
-
-            if (WorldGeneration.unchipped)
-            {
-                PlayerCamera.main.LOSHole.SetActive(false);
+                // I'd use layer masks, but the tail isn't a "Limb"...?
+                PlayerCamera.main.body.gameObject.SetActive(false);
             }
 
             WorldGeneration.world.ambientLight.intensity = LightLevel;
-            
-            cameraToUse.cullingMask = LayerMask.GetMask(UsedLayers.ToArray());
-            
             foreach (var chunk in WorldGeneration.world.renderChunks)
             {
                 chunk.enabled = true;
@@ -297,47 +297,22 @@ public class Sawshot : MonoBehaviour
             tex = new Texture2D(rTex.width, rTex.height, TextureFormat.ARGB32, false);
             tex.ReadPixels(new Rect(0, 0, rTex.width, rTex.height), 0, 0);
             tex.Apply();
+            var bytes = tex.EncodeToPNG();
 
-            // Crappy transparency + edge removal
-            // TODO: This sucks
-            if (ClearMode >= 2)
+            // TODO: Better sanitization
+            Directory.CreateDirectory("Sawshot");
+            
+            if (string.IsNullOrWhiteSpace(specificName))
             {
-                int minX = rTex.width - 1;
-                int maxX = 0;
-                int minY = rTex.height - 1;
-                int maxY = 0;
-                
-                for (int x = 0; x < tex.width; x++)
-                {
-                    for (int y = 0; y < tex.height; y++)
-                    {
-                        var color = tex.GetPixel(x, y);
-                        if (color.r <= 1f / 255f && color.g >= 253.5f / 255f && color.b <= 1f / 255f)
-                        {
-                            tex.SetPixel(x, y, new Color(1, 1, 1, 0));
-                        }
-                        else
-                        {
-                            minX = Math.Min(minX, x);
-                            maxX = Math.Max(maxX, x);
-                            minY = Math.Min(minY, y);
-                            maxY = Math.Max(maxY, y);
-                        }
-                    }
-                }
-
-                var cropWidth = Math.Max(1, maxX - minX + 1);
-                var cropHeight = Math.Max(1, maxY - minY + 1);
-                
-                croppedTex = new Texture2D(cropWidth, cropHeight, TextureFormat.ARGB32, false);
-                Plugin.Logger.LogInfo($"Cropping image to {cropWidth} {cropHeight}");
-                Graphics.CopyTexture_Region(tex, 0, 0, minX, minY, cropWidth, cropHeight, croppedTex, 0, 0, 0, 0);
+                specificName = DateTime.UtcNow.ToString("s").Replace(":", "-");
+            }
+            else
+            {
+                Directory.CreateDirectory("Sawshot/Named");
+                specificName = Path.Combine("Named", specificName.Replace("/", "-"));
             }
 
-            var bytes = (croppedTex ?? tex).EncodeToPNG();
-
-            Directory.CreateDirectory("Sawshot");
-            var path = Path.Combine("Sawshot", (prefix + DateTime.UtcNow.ToString("s")).Replace(":", "-").Replace("/", "-") + ".png");
+            var path = Path.Combine("Sawshot", specificName + ".png");
             File.WriteAllBytes(path, bytes);
 
             var alert = $"Saved ({xmin}, {ymin}) ({xmax}, {ymax}) to {path}!";
@@ -347,6 +322,8 @@ public class Sawshot : MonoBehaviour
         }
         finally
         {
+            extraData.renderType = CameraRenderType.Base;
+            
             WorldGeneration.world.UpdateChunkVisibility(); // Restores chunk visibility
             WorldGeneration.world.UpdateBiomePostProcess(); // Restores volume params
             RenderTexture.active = last;
@@ -480,7 +457,7 @@ public class Sawshot : MonoBehaviour
                 "Structures/WoodCross",
                 "Structures/WoodHorizontal",
                 "Structures/BlueHeartCont",
-                //"Special/EndLab", // This is layer 11
+                "Special/EndLab",
                 "Special/MovementCourseSpawn",
                 "Special/TutorialStructure",
             };
@@ -509,7 +486,7 @@ public class Sawshot : MonoBehaviour
                 
                 var halfWidth = (int)WorldGeneration.world.halfWidth;
                 var halfHeight = (int)WorldGeneration.world.halfHeight;
-                TakeShotOfTileRange(halfWidth - maxSize, halfHeight - maxSize, halfWidth + maxSize, halfHeight + maxSize, structure + "-");
+                TakeShotOfTileRange(halfWidth - maxSize, halfHeight - maxSize, halfWidth + maxSize, halfHeight + maxSize, structure);
             }
             
             ClearMode = 1;
@@ -536,7 +513,7 @@ public class Sawshot : MonoBehaviour
                 GlobalDark.main.SetSpeedMultiplier(1f);
                 yield return new WaitForSeconds(1f);
                 
-                TakeShotOfTileRange(0, 0, (int)WorldGeneration.world.halfWidth * 2, (int)WorldGeneration.world.halfHeight * 2, $"Layer-{i}-");
+                TakeShotOfTileRange(0, 0, (int)WorldGeneration.world.halfWidth * 2, (int)WorldGeneration.world.halfHeight * 2, $"Layer-{i}");
             }
         }
         finally

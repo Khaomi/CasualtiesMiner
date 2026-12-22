@@ -543,7 +543,7 @@ public class Sawshot : MonoBehaviour
                 GlobalDark.main.SetSpeedMultiplier(1f);
                 yield return new WaitForSeconds(1f);
                 
-                TakeShotOfTileRange(0, 0, (int)WorldGeneration.world.halfWidth * 2, (int)WorldGeneration.world.halfHeight * 2, $"Layer-{i}");
+                TakeShotOfTileRange(0, 0, (int)WorldGeneration.world.halfWidth * 2 - 1, (int)WorldGeneration.world.halfHeight * 2 - 1, $"Layer-{i}");
             }
         }
         finally

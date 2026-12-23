@@ -28,7 +28,34 @@ internal static class ConsoleScriptPatches
                 {
                     if (PlayerCamera.main)
                         throw new Exception("Run this from the main menu!");
-                    Sawshot.Instance.StartCoroutine("ScreenshotCarousel");
+                    Sawshot.Instance.StartCoroutine("RenderCarousel");
+                }, new Dictionary<int, List<string>>())
+            );
+            ConsoleScript.Commands.Add(new Command(
+                "sawshot-renderstructure",
+                "Renders a specific structure by path. Make sure to use this in the main menu.",
+                (args) =>
+                {
+                    if (PlayerCamera.main)
+                        throw new Exception("Run this from the main menu!");
+                    ConsoleScript.instance.CheckArgumentCount(args, 1);
+                    Sawshot.Instance.StartCoroutine("RenderStructure", args[1]);
+                }, new Dictionary<int, List<string>>())
+            );
+            ConsoleScript.Commands.Add(new Command(
+                "sawshot-renderlayer",
+                "Renders a specific layer (numbered from 0). Make sure to use this in the main menu.",
+                (args) =>
+                {
+                    if (PlayerCamera.main)
+                        throw new Exception("Run this from the main menu!");
+                    ConsoleScript.instance.CheckArgumentCount(args, 1);
+                    var layer = ConsoleScript.instance.ParseInt(args[1]);
+
+                    if (layer < 0 || layer > 11)
+                        throw new Exception("Layer should be between 0 and 11.");
+                    
+                    Sawshot.Instance.StartCoroutine("RenderLayer", layer);
                 }, new Dictionary<int, List<string>>())
             );
             ConsoleScript.Commands.Add(new Command(

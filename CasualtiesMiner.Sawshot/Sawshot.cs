@@ -218,6 +218,7 @@ public class Sawshot : MonoBehaviour
         var extraData = cameraToUse.gameObject.GetComponent<UniversalAdditionalCameraData>();
 
         var universalRolePlay = Resources.FindObjectsOfTypeAll<UniversalRenderPipelineAsset>().First();
+        var rendererFeatures = universalRolePlay.scriptableRenderer.rendererFeatures;
         
         GameObject? sightLimiter = GameObject.Find("SightLimiter");
         GameObject? arrowGuide = GameObject.Find("ArrowGuide");
@@ -294,7 +295,7 @@ public class Sawshot : MonoBehaviour
 
             if (Settings.LowerPostProcessing)
             {
-                foreach (var feature in universalRolePlay.scriptableRenderer.rendererFeatures)
+                foreach (var feature in rendererFeatures)
                 {
                     feature.SetActive(false);
                 }
@@ -307,6 +308,12 @@ public class Sawshot : MonoBehaviour
                 if (PlayerCamera.main.volume.profile.TryGet<Bloom>(out var bloom))
                 {
                     bloom.active = false;
+                }
+
+                // Mainly present in WWMR
+                if (PlayerCamera.main.volume.profile.TryGet<ChromaticAberration>(out var abber))
+                {
+                    abber.active = false;
                 }
             }
             
@@ -484,7 +491,7 @@ public class Sawshot : MonoBehaviour
             PlayerCamera.main.body.gameObject.SetActive(lastPlayerActive);
             
             // I assume these are supposed to be always active otherwise
-            foreach (var feature in universalRolePlay.scriptableRenderer.rendererFeatures)
+            foreach (var feature in rendererFeatures)
             {
                 feature.SetActive(true);
             }
@@ -549,6 +556,14 @@ public class Sawshot : MonoBehaviour
 
         var entity = Resources.Load<GameObject>(build);
 
+        if (entity == null)
+        {
+            var alert = $"There is no structure called \"{build}\"!";
+            PlayerCamera.main.DoAlert(alert);
+            ConsoleScript.instance.LogToConsole(alert);
+            return;
+        }
+
         var tilemap = entity.GetComponentInChildren<Tilemap>();
 
         if (tilemap != null)
@@ -561,105 +576,96 @@ public class Sawshot : MonoBehaviour
         WorldGeneration.world.GenerateEntityAtPos(WorldGeneration.world.BlockToWorldPos(block), entity);
     }
 
-    public IEnumerator ScreenshotCarousel()
+    public IEnumerator RenderStructure(string structure)
     {
         var previousSettings = Settings;
         var previousLight = LightLevel;
-        Settings = new RenderSettings();
-
-        LightLevel = 0.4f;
         
+        Settings = new RenderSettings();
+        LightLevel = 0.4f;
+
         try
         {
             TalkerPatches.AllowTalking = false;
-
-            var list = new List<string>()
-            {
-                "BioContainer",
-                "Lifepod",
-                "LifepodCollapsed",
-                "Structures/BrickLoot",
-                "Structures/ChipSite",
-                "Structures/CratePod",
-                "Structures/CrystalSpawnPlatform",
-                "Structures/LongCorridor",
-                "Structures/MedicalBuilding",
-                "Structures/MiniPod",
-                "Structures/RestSpot",
-                "Structures/SteelBridge",
-                "Structures/SteelThing",
-                "Structures/WoodCross",
-                "Structures/WoodHorizontal",
-                "Structures/BlueHeartCont",
-                "Special/EndLab",
-                "Special/MovementCourseSpawn",
-                "Special/TutorialStructure",
-            };
-            
             Settings.SetStructureRenderMode();
+        
+            if (PlayerCamera.main)
+                PlayerCamera.main.ToMainMenu();
 
-            foreach (var structure in list)
-            {
+            yield return new WaitUntil(() => SceneManager.GetActiveScene().name == "PreGen");
+            PreRunScript.instance.StartTutorial();
+            yield return new WaitUntil(() => SceneManager.GetActiveScene().name == "SampleScene");
+            yield return new WaitForSeconds(0.5f);
+            TutorialHandler.main.selectedCourse = TutorialHandler.availableCourses.Count - 1;
+            TutorialHandler.main.StartSelectedCourse();
                 
-                if (PlayerCamera.main)
-                    PlayerCamera.main.ToMainMenu();
+            ConsoleScript.instance.noClip = true;
+            ConsoleScript.instance.noClipPos = PlayerCamera.main.body.transform.position;
+            PlayerCamera.main.body.rb.simulated = false;
+                
+            yield return StartCoroutine("ClearWorld");
+            yield return new WaitUntil(() => !WorldGeneration.world.generatingWorld);
+            yield return new WaitForSeconds(0.2f);
+            SpawnBuildingAtPos(structure, new Vector2(0, 0), out var maxSize);
+            yield return new WaitForSeconds(0.2f);
+                
+            var halfWidth = (int)WorldGeneration.world.halfWidth;
+            var halfHeight = (int)WorldGeneration.world.halfHeight;
+            TakeShotOfTileRange(halfWidth - maxSize, halfHeight - maxSize, halfWidth + maxSize, halfHeight + maxSize, structure);
+        }
+        finally
+        {
+            TalkerPatches.AllowTalking = true;
+            Settings = previousSettings;
+            LightLevel = previousLight;
+        
+            if (PlayerCamera.main)
+                PlayerCamera.main.ToMainMenu();
+        }
+    }
 
-                yield return new WaitUntil(() => SceneManager.GetActiveScene().name == "PreGen");
-                PreRunScript.instance.StartTutorial();
-                yield return new WaitUntil(() => SceneManager.GetActiveScene().name == "SampleScene");
-                yield return new WaitForSeconds(0.5f);
-                TutorialHandler.main.selectedCourse = TutorialHandler.availableCourses.Count - 1;
-                TutorialHandler.main.StartSelectedCourse();
-                
-                ConsoleScript.instance.noClip = true;
-                ConsoleScript.instance.noClipPos = PlayerCamera.main.body.transform.position;
-                PlayerCamera.main.body.rb.simulated = false;
-                
-                yield return StartCoroutine("ClearWorld");
-                yield return new WaitUntil(() => !WorldGeneration.world.generatingWorld);
-                yield return new WaitForSeconds(0.2f);
-                SpawnBuildingAtPos(structure, new Vector2(0, 0), out var maxSize);
-                yield return new WaitForSeconds(0.2f);
-                
-                var halfWidth = (int)WorldGeneration.world.halfWidth;
-                var halfHeight = (int)WorldGeneration.world.halfHeight;
-                TakeShotOfTileRange(halfWidth - maxSize, halfHeight - maxSize, halfWidth + maxSize, halfHeight + maxSize, structure);
-            }
+    public IEnumerator RenderLayer(int layer)
+    {
+        var previousSettings = Settings;
+        var previousLight = LightLevel;
+        
+        Settings = new RenderSettings();
+        LightLevel = 0.4f;
 
+        try
+        {
+            TalkerPatches.AllowTalking = false;
             Settings.SetDefaultRenderMode();
+            Settings.NoPlayer = true;
             
-            for (int i = 0; i <= 11; i++)
-            {
-                if (PlayerCamera.main)
-                    PlayerCamera.main.ToMainMenu();
+            if (PlayerCamera.main)
+                PlayerCamera.main.ToMainMenu();
 
-                WorldGenerationPatches.DebugLayer = i;
+            WorldGenerationPatches.DebugLayer = layer;
 
-                yield return new WaitUntil(() => SceneManager.GetActiveScene().name == "PreGen");
-                PreRunScript.instance.StartRun();
-                yield return new WaitUntil(() => SceneManager.GetActiveScene().name == "SampleScene");
-                yield return new WaitForSeconds(0.5f);
-                yield return new WaitUntil(() => !WorldGeneration.world.generatingWorld);
-                yield return new WaitForSeconds(0.5f);
+            yield return new WaitUntil(() => SceneManager.GetActiveScene().name == "PreGen");
+            PreRunScript.instance.StartRun();
+            yield return new WaitUntil(() => SceneManager.GetActiveScene().name == "SampleScene");
+            yield return new WaitForSeconds(0.5f);
+            yield return new WaitUntil(() => !WorldGeneration.world.generatingWorld);
+            yield return new WaitForSeconds(0.5f);
                 
-                ConsoleScript.instance.noClip = true;
-                ConsoleScript.instance.noClipPos = PlayerCamera.main.body.transform.position;
-                PlayerCamera.main.body.rb.simulated = false;
+            ConsoleScript.instance.noClip = true;
+            ConsoleScript.instance.noClipPos = PlayerCamera.main.body.transform.position;
+            PlayerCamera.main.body.rb.simulated = false;
                 
-                PlayerCamera.main.SetTimeScale(PlayerCamera.SpeedType.SuperFast);
-                yield return new WaitForSecondsRealtime(3f);
-                PlayerCamera.main.SetTimeScale(PlayerCamera.SpeedType.Normal);
+            PlayerCamera.main.SetTimeScale(PlayerCamera.SpeedType.SuperFast);
+            yield return new WaitForSecondsRealtime(3f);
+            PlayerCamera.main.SetTimeScale(PlayerCamera.SpeedType.Normal);
                 
-                yield return new WaitForSeconds(0.25f);
+            yield return new WaitForSeconds(0.25f);
                 
-                TakeShotOfTileRange(0, 0, (int)WorldGeneration.world.halfWidth * 2 - 1, (int)WorldGeneration.world.halfHeight * 2 - 1, $"Layer-{i}");
+            TakeShotOfTileRange(0, 0, (int)WorldGeneration.world.halfWidth * 2 - 1, (int)WorldGeneration.world.halfHeight * 2 - 1, $"Layer-{layer}");
                 
-                yield return new WaitForSeconds(0.25f);
-                Settings.SetStructureRenderMode();
-                Settings.NoWorldBackground = false;
-                TakeShotOfTileRange(0, 0, (int)WorldGeneration.world.halfWidth * 2 - 1, (int)WorldGeneration.world.halfHeight * 2 - 1, $"Layer-{i}-noeffects");
-                Settings.SetDefaultRenderMode();
-            }
+            yield return new WaitForSeconds(0.25f);
+            Settings.SetStructureRenderMode();
+            Settings.NoWorldBackground = false;
+            TakeShotOfTileRange(0, 0, (int)WorldGeneration.world.halfWidth * 2 - 1, (int)WorldGeneration.world.halfHeight * 2 - 1, $"Layer-{layer}-noeffects");
         }
         finally
         {
@@ -670,6 +676,38 @@ public class Sawshot : MonoBehaviour
         
             if (PlayerCamera.main)
                 PlayerCamera.main.ToMainMenu();
-        }
+        }     
+    }
+
+    public IEnumerator RenderCarousel()
+    {
+        var list = new List<string>()
+        {
+            "BioContainer",
+            "Lifepod",
+            "LifepodCollapsed",
+            "Structures/BrickLoot",
+            "Structures/ChipSite",
+            "Structures/CratePod",
+            "Structures/CrystalSpawnPlatform",
+            "Structures/LongCorridor",
+            "Structures/MedicalBuilding",
+            "Structures/MiniPod",
+            "Structures/RestSpot",
+            "Structures/SteelBridge",
+            "Structures/SteelThing",
+            "Structures/WoodCross",
+            "Structures/WoodHorizontal",
+            "Structures/BlueHeartCont",
+            "Special/EndLab",
+            "Special/MovementCourseSpawn",
+            "Special/TutorialStructure",
+        };
+
+        foreach (var structure in list)
+            yield return StartCoroutine("RenderStructure", structure);
+            
+        for (int i = 0; i <= 11; i++)
+            yield return StartCoroutine("RenderLayer", i);
     }
 }
